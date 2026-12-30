@@ -18,6 +18,7 @@ from .review_dialog import ReviewDialog
 from .rule_panel import RulePanel
 from .table_model import ProductFilter, ProductModel
 from .widgets import button, card, combo, menu_button
+from .help_dialog import HelpDialog
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
 STEPS = ["۱. باز کردن فایل", "۲. تغییر قیمت", "۳. بررسی و خروجی"]
@@ -110,7 +111,8 @@ class MainWindow(QMainWindow):
         self.back = button("مرحله قبل", lambda: self.go(self.stack.currentIndex() - 1))
         self.next = button("مرحله بعد", lambda: self.go(self.stack.currentIndex() + 1),
                            primary=True)
-        footer = card(self.back, self.next, button("تاریخچه", self.restore), self.status)
+        footer = card(self.back, self.next, button("تاریخچه", self.restore),
+                      button("راهنما", lambda: HelpDialog(self).exec()), self.status)
         self.footer = footer.layout()
 
                 # slim step bar without a card around it
