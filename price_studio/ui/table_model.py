@@ -5,7 +5,8 @@ from PySide6.QtGui import QColor
 
 from price_studio.core.pricing import Result, calculate
 
-HEADERS = ["", "کد", "نام کالا", "گروه", "قیمت قبل", "قیمت بعد", "اختلاف", "درصد", "هشدار"]
+HEADERS = ["", "کد", "نام کالا", "گروه", "قیمت قبل", "قیمت بعد", "اختلاف", "درصد", "هشدار",
+           "دپارتمان"]
 CHECK, NEW = 0, 5
 
 
@@ -18,6 +19,7 @@ class ProductModel(QAbstractTableModel):
     def __init__(self):
         super().__init__()
         self.products, self.checked, self.overrides, self.results = [], set(), {}, {}
+        self.departments = {}
         self.rule = None  # (Change, Rounding) or None when settings are invalid
 
     def load(self, products):
@@ -31,6 +33,9 @@ class ProductModel(QAbstractTableModel):
 
     def columnCount(self, parent=None):
         return len(HEADERS)
+
+    def department(self, p) -> str:
+        return self.departments.get((p.code, p.name), "")
 
     def result(self, p) -> Result:
         return self.results.get(p.code, Result(p.price, p.price))
@@ -69,7 +74,8 @@ class ProductModel(QAbstractTableModel):
                 return Qt.Checked if p.code in self.checked else Qt.Unchecked
             return int(p.code in self.checked) if role == Qt.UserRole else None
         percent = diff * 100 / r.old if r.old else Decimal(0)
-        values = [None, p.code, p.name, p.group, r.old, r.new, diff, percent, r.warning]
+        values = [None, p.code, p.name, p.group, r.old, r.new, diff, percent, r.warning,
+                  self.department(p)]
         value = values[col]
         if role == Qt.UserRole:  # sort key
             if col == 1 and p.code.isdigit():
@@ -113,17 +119,19 @@ class ProductModel(QAbstractTableModel):
 class ProductFilter(QSortFilterProxyModel):
     def __init__(self, model):
         super().__init__()
-        self.text, self.group = "", None
+        self.text, self.group, self.department = "", None, None
         self.setSourceModel(model)
         self.setSortRole(Qt.UserRole)
 
-    def apply(self, text, group):
-        self.text, self.group = normalize(text), group
+    def apply(self, text, group, department):
+        self.text, self.group, self.department = normalize(text), group, department
         self.invalidate()
 
     def filterAcceptsRow(self, row, parent):
-        p = self.sourceModel().products[row]
+        model = self.sourceModel()
+        p = model.products[row]
         return ((self.group is None or p.group == self.group)
+                and (self.department is None or model.department(p) == self.department)
                 and self.text in normalize(f"{p.code} {p.name}"))
 
     def visible_codes(self):

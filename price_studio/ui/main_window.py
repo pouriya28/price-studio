@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog, QFrame, Q
 from price_studio.core.baran_report import read_report
 from price_studio.core.exporters import EXPORTERS, export
 from price_studio.core.pricing import Change, Rounding
+from price_studio.core.store import DEPARTMENTS, Store
 
 from .table_model import ProductFilter, ProductModel
 
@@ -44,7 +45,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Price Studio")
         self.resize(1200, 760)
         self.source = ""
+        self.store = Store()
         self.model = ProductModel()
+        self.model.departments = self.store.departments()
         self.proxy = ProductFilter(self.model)
 
         self.kind = combo([("درصدی", "percent"), ("مبلغی", "amount"), ("قیمت ثابت", "fixed")])
@@ -54,6 +57,9 @@ class MainWindow(QMainWindow):
         self.ending = QSpinBox(minimum=0, maximum=9_999_999)
         self.search = QLineEdit(placeholderText="جستجوی نام یا کد…")
         self.groups = combo([("همه گروه‌ها", None)])
+        named = [(d, d) for d in DEPARTMENTS]
+        self.department_filter = combo([("همه دپارتمان‌ها", None), *named, ("بدون دپارتمان", "")])
+        self.assign_to = combo([*named, ("حذف دپارتمان", "")])
         self.status = QLabel("یک فایل خروجی باران باز کنید")
         self.save_button = button("ساخت فایل خروجی", self.save, primary=True)
         self.save_button.setEnabled(False)
@@ -65,9 +71,11 @@ class MainWindow(QMainWindow):
         self.table.setAlternatingRowColors(True)
         self.table.setShowGrid(False)
         self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(40)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.Interactive)
         header.setSectionResizeMode(2, QHeaderView.Stretch)
+        header.moveSection(9, 4)  # show department next to group
         self.table.setColumnWidth(0, 36)
 
         root = QWidget()
@@ -77,9 +85,11 @@ class MainWindow(QMainWindow):
         layout.addWidget(card(button("باز کردن فایل", self.open_file, primary=True),
                               "تغییر:", self.kind, self.value, "گام رند:", self.step,
                               self.mode, "پایان:", self.ending))
-        layout.addWidget(card(self.search, self.groups,
+        layout.addWidget(card(self.search, self.groups, self.department_filter,
                               button("انتخاب نمایش‌داده‌ها", lambda: self.select(True)),
                               button("لغو نمایش‌داده‌ها", lambda: self.select(False))))
+        layout.addWidget(card("دپارتمان انتخاب‌شده‌ها:", self.assign_to,
+                              button("ثبت", self.assign)))
         layout.addWidget(self.table, 1)
         layout.addWidget(card(self.save_button, self.status))
         self.setCentralWidget(root)
@@ -88,8 +98,9 @@ class MainWindow(QMainWindow):
                        self.step.valueChanged, self.mode.currentIndexChanged,
                        self.ending.valueChanged):
             signal.connect(self.update_rule)
-        self.search.textChanged.connect(self.update_filter)
-        self.groups.currentIndexChanged.connect(self.update_filter)
+        for signal in (self.search.textChanged, self.groups.currentIndexChanged,
+                       self.department_filter.currentIndexChanged):
+            signal.connect(self.update_filter)
         self.model.dataChanged.connect(self.update_status)
         self.update_rule()
 
@@ -107,10 +118,21 @@ class MainWindow(QMainWindow):
             self.status.setText(str(error))
 
     def update_filter(self, *_):
-        self.proxy.apply(self.search.text(), self.groups.currentData())
+        self.proxy.apply(self.search.text(), self.groups.currentData(),
+                         self.department_filter.currentData())
 
     def select(self, state):
         self.model.set_checked(self.proxy.visible_codes(), state)
+
+    def assign(self):
+        selected = [p for p in self.model.products if p.code in self.model.checked]
+        if not selected:
+            QMessageBox.information(self, "دپارتمان", "اول کالاها را انتخاب کنید")
+            return
+        self.store.set_department(selected, self.assign_to.currentData())
+        self.model.departments = self.store.departments()
+        self.model.recalculate()
+        self.update_filter()
 
     def update_status(self, *_):
         changed = self.model.changed()
@@ -149,12 +171,13 @@ class MainWindow(QMainWindow):
             return
         exporter = EXPORTERS[0]
         target, _ = QFileDialog.getSaveFileName(self, "ذخیره", "new_prices" + exporter.suffix,
-                                                exporter.label.split(" (")[0] + f" (*{exporter.suffix})")
+                                                f"Excel (*{exporter.suffix})")
         if not target:
             return
         try:
             products = [replace(p, price=r.new) for p, r in changed]
             path = export(exporter, target, self.source, products)
+            self.store.log_export(Path(self.source).name, changed)
         except Exception as error:
             QMessageBox.critical(self, "خطا", str(error))
             return
