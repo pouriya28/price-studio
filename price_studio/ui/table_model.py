@@ -82,7 +82,7 @@ class ProductModel(QAbstractTableModel):
         if role == Qt.ForegroundRole and col in (5, 6, 7) and diff:
             return QColor("#0f9d58" if diff > 0 else "#d93025")
         if role == Qt.BackgroundRole and r.warning:
-            return QColor("#fff6e0")
+            return QColor(255, 180, 60, 40)
 
     def flags(self, index):
         flags = Qt.ItemIsEnabled | Qt.ItemIsSelectable
