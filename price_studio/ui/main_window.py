@@ -12,6 +12,7 @@ from price_studio.core.audit import audit
 from price_studio.core.baran_report import read_report
 from price_studio.core.exporters import EXPORTERS, export
 from price_studio.core.pricing import Change, Rounding
+from price_studio.core.restore import restorable_prices
 from price_studio.core.store import DEPARTMENTS, Store
 
 from .review_dialog import ReviewDialog
@@ -91,7 +92,10 @@ class MainWindow(QMainWindow):
         layout.addWidget(card(self.search, self.groups, self.department_filter,
                               button("انتخاب نمایش‌داده‌ها", lambda: self.select(True)),
                               button("لغو نمایش‌داده‌ها", lambda: self.select(False))))
-        layout.addWidget(card("دپارتمان انتخاب‌شده‌ها:", self.assign_to,
+        layout.addWidget(card(button("انتخاب همه", self.select_all),
+                              button("لغو همه", self.clear_all),
+                              button("بازگرداندن آخرین تغییر", self.restore),
+                              "دپارتمان انتخاب‌شده‌ها:", self.assign_to,
                               button("ثبت", self.assign)))
         layout.addWidget(self.table, 1)
         layout.addWidget(card(self.save_button, self.status))
@@ -126,6 +130,26 @@ class MainWindow(QMainWindow):
 
     def select(self, state):
         self.model.set_checked(self.proxy.visible_codes(), state)
+
+    def select_all(self):
+        self.model.set_checked([p.code for p in self.model.products], True)
+
+    def clear_all(self):
+        self.model.overrides.clear()
+        self.model.set_checked([p.code for p in self.model.products], False)
+
+    def restore(self):
+        prices = restorable_prices(self.store.path, self.model.products)
+        if not prices:
+            QMessageBox.information(
+                self, "بازگرداندن",
+                "موردی پیدا نشد. خروجی تازه باران (بعد از ورود تغییرات) را باز کنید.")
+            return
+        self.model.overrides = dict(prices)
+        self.model.checked = set(prices)
+        self.model.recalculate()
+        QMessageBox.information(self, "بازگرداندن",
+                                f"{len(prices):,} قیمت قبلی آماده بررسی است.")
 
     def assign(self):
         selected = [p for p in self.model.products if p.code in self.model.checked]
