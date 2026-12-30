@@ -1,4 +1,5 @@
 from collections import defaultdict
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -21,6 +22,7 @@ class ReviewDialog(QDialog):
         self.setWindowTitle("بررسی نهایی")
         self.resize(1000, 680)
         self.rule = rule
+        self.departments = departments
         self.rows = sorted(rows, key=lambda r: (LEVELS[r.level][2], -abs(r.percent)))
         errors = sum(r.level == "error" for r in rows)
         warnings = sum(r.level == "warning" for r in rows)
@@ -33,6 +35,10 @@ class ReviewDialog(QDialog):
                  f"جمع قیمت‌ها: {sum(r.old for r in rows):,} ← {sum(r.new for r in rows):,}"]
         lines += [f"{name}: {len(v):,} تغییر، میانگین {sum(v) / len(v):.1f}٪"
                   for name, v in groups.items()]
+
+        kinds = {"percent": "٪", "amount": " تومان/ریال", "fixed": " (قیمت ثابت)"}
+        lines += [f"قانون {scope or 'عمومی'}: {c.value:+,.2f}{kinds[c.kind]}، گام {r.step:,}"
+                  for scope, (c, r) in rule.items()]
 
         table = QTableWidget(len(self.rows), 7)
         table.setHorizontalHeaderLabels(
@@ -94,6 +100,8 @@ class ReviewDialog(QDialog):
         if not path:
             return
         try:
-            Path(path).write_text(ai_report(self.rows, self.rule), encoding="utf-8")
+            Path(path).write_text(ai_report(
+                [replace(r, department=self.departments.get(r.code, "")) for r in self.rows],
+                self.rule), encoding="utf-8")
         except OSError as error:
             QMessageBox.critical(self, "خطا", str(error))

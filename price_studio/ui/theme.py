@@ -41,6 +41,16 @@ QPushButton#primary { background: $accent; color: white; font-weight: 600; }
 QPushButton#primary:hover { background: $accent_hover; }
 QPushButton#primary:disabled { background: $off; color: $off_text; }
 
+QPushButton#chip:checked { background: $accent; color: white; }
+QPushButton#plus:checked { background: #15803d; color: white; font-weight: 600; }
+QPushButton#minus:checked { background: #b91c1c; color: white; font-weight: 600; }
+QLabel#hint { color: $muted; font-size: 12px; }
+QLabel#example { font-size: 15px; font-weight: 600; padding: 6px 12px;
+    border: 1px solid $line; border-radius: 10px; }
+QLabel#example[level="up"] { color: #16a34a; border-color: #16a34a; }
+QLabel#example[level="down"] { color: #dc2626; border-color: #dc2626; }
+QLabel#example[level="warn"] { color: #d97706; border-color: #d97706; }
+
 QTableView { background: $card; alternate-background-color: $alt;
     border: 1px solid $line; border-radius: 16px; padding: 6px; outline: none;
     selection-background-color: $selected; selection-color: $text; }

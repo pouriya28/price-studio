@@ -1,21 +1,20 @@
 from dataclasses import replace
-from decimal import Decimal
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame,
+from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFrame,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
-                               QMessageBox, QPushButton, QSpinBox, QTableView, QVBoxLayout,
+                               QMessageBox, QPushButton, QTableView, QVBoxLayout,
                                QWidget)
 
 from price_studio.core.audit import audit
 from price_studio.core.baran_report import read_report
 from price_studio.core.exporters import EXPORTERS, export
-from price_studio.core.pricing import Change, Rounding
 from price_studio.core.restore import restorable_prices
 from price_studio.core.store import DEPARTMENTS, Store
 
 from .review_dialog import ReviewDialog
+from .rule_panel import RulePanel
 from .table_model import ProductFilter, ProductModel
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
@@ -47,18 +46,14 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Price Studio")
-        self.resize(1200, 760)
+        self.resize(1200, 880)
         self.source = ""
         self.store = Store()
         self.model = ProductModel()
         self.model.departments = self.store.departments()
         self.proxy = ProductFilter(self.model)
 
-        self.kind = combo([("درصدی", "percent"), ("مبلغی", "amount"), ("قیمت ثابت", "fixed")])
-        self.value = QDoubleSpinBox(minimum=-1e10, maximum=1e10, decimals=2)
-        self.step = QSpinBox(minimum=1, maximum=10_000_000, value=5000)
-        self.mode = combo([("نزدیک‌ترین", "nearest"), ("رو به بالا", "up"), ("رو به پایین", "down")])
-        self.ending = QSpinBox(minimum=0, maximum=9_999_999)
+        self.panel = RulePanel()
         self.search = QLineEdit(placeholderText="جستجوی نام یا کد…")
         self.groups = combo([("همه گروه‌ها", None)])
         named = [(d, d) for d in DEPARTMENTS]
@@ -86,9 +81,8 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(root)
         layout.setContentsMargins(18, 18, 18, 18)
         layout.setSpacing(12)
-        layout.addWidget(card(button("باز کردن فایل", self.open_file, primary=True),
-                              "تغییر:", self.kind, self.value, "گام رند:", self.step,
-                              self.mode, "پایان:", self.ending))
+        layout.addWidget(card(button("باز کردن فایل", self.open_file, primary=True)))
+        layout.addWidget(self.panel)
         layout.addWidget(card(self.search, self.groups, self.department_filter,
                               button("انتخاب نمایش‌داده‌ها", lambda: self.select(True)),
                               button("لغو نمایش‌داده‌ها", lambda: self.select(False))))
@@ -101,28 +95,17 @@ class MainWindow(QMainWindow):
         layout.addWidget(card(self.save_button, self.status))
         self.setCentralWidget(root)
 
-        for signal in (self.kind.currentIndexChanged, self.value.valueChanged,
-                       self.step.valueChanged, self.mode.currentIndexChanged,
-                       self.ending.valueChanged):
-            signal.connect(self.update_rule)
+        self.panel.changed.connect(self.apply_rules)
         for signal in (self.search.textChanged, self.groups.currentIndexChanged,
                        self.department_filter.currentIndexChanged):
             signal.connect(self.update_filter)
         self.model.dataChanged.connect(self.update_status)
-        self.update_rule()
+        self.apply_rules()
 
-    def update_rule(self, *_):
-        try:
-            change = Change(self.kind.currentData(), Decimal(f"{self.value.value():.2f}"))
-            rounding = Rounding(self.step.value(), self.mode.currentData(), self.ending.value())
-            # a zero percent/amount must not re-round existing prices
-            self.model.rule = (change, rounding) if change.value else None
-            self.model.recalculate()
-            self.update_status()
-        except ValueError as error:
-            self.model.rule = None
-            self.model.recalculate()
-            self.status.setText(str(error))
+    def apply_rules(self):
+        self.model.rules = self.panel.rules()
+        self.model.recalculate()
+        self.update_status()
 
     def update_filter(self, *_):
         self.proxy.apply(self.search.text(), self.groups.currentData(),
@@ -166,7 +149,10 @@ class MainWindow(QMainWindow):
         warnings = sum(1 for r in self.model.results.values() if r.warning)
         self.status.setText(f"کل: {len(self.model.products):,}  |  انتخاب: {len(self.model.checked):,}"
                             f"  |  تغییر: {len(changed):,}  |  هشدار: {warnings:,}")
-        self.save_button.setEnabled(bool(changed))
+        problems = self.panel.problems()
+        if problems:
+            self.status.setText("⛔ " + "  |  ".join(problems))
+        self.save_button.setEnabled(bool(changed) and not problems)
 
     def open_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "خروجی باران", "", "Excel (*.xls)")
@@ -189,9 +175,11 @@ class MainWindow(QMainWindow):
 
     def save(self):
         model = self.model
-        rows = audit(model.products, model.checked, model.rule, model.overrides, model.results)
+        if self.panel.problems():
+            return
+        rows = audit(model.products, model.checked, model.rule_for, model.overrides, model.results)
         departments = {p.code: model.department(p) for p in model.products}
-        if ReviewDialog(self, rows, departments, model.rule).exec() != QDialog.Accepted:
+        if ReviewDialog(self, rows, departments, model.rules).exec() != QDialog.Accepted:
             return
         changed = model.changed()
         exporter = EXPORTERS[0]

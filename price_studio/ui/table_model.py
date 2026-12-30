@@ -20,7 +20,7 @@ class ProductModel(QAbstractTableModel):
         super().__init__()
         self.products, self.checked, self.overrides, self.results = [], set(), {}, {}
         self.departments = {}
-        self.rule = None  # (Change, Rounding) or None when settings are invalid
+        self.rules = {}  # department -> (Change, Rounding); "" is the general rule
 
     def load(self, products):
         self.beginResetModel()
@@ -37,6 +37,9 @@ class ProductModel(QAbstractTableModel):
     def department(self, p) -> str:
         return self.departments.get((p.code, p.name), "")
 
+    def rule_for(self, p):
+        return self.rules.get(self.department(p)) or self.rules.get("")
+
     def result(self, p) -> Result:
         return self.results.get(p.code, Result(p.price, p.price))
 
@@ -47,8 +50,8 @@ class ProductModel(QAbstractTableModel):
                 continue
             if p.code in self.overrides:
                 self.results[p.code] = Result(p.price, self.overrides[p.code], "ویرایش دستی")
-            elif self.rule:
-                self.results[p.code] = calculate(p.price, *self.rule)
+            elif rule := self.rule_for(p):
+                self.results[p.code] = calculate(p.price, *rule)
         if self.products:
             self.dataChanged.emit(self.index(0, 0),
                                   self.index(len(self.products) - 1, len(HEADERS) - 1))
