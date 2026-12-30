@@ -5,3 +5,7 @@ __pycache__/
 *.xls
 *.xlsx
 *.db
+build/
+dist/
+installer_output/
+*.spec

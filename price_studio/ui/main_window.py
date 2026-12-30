@@ -53,7 +53,8 @@ class MainWindow(QMainWindow):
         # step 1
         start = button("📂  انتخاب فایل خروجی باران", self.open_file, primary=True)
         start.setStyleSheet("min-height: 72px; min-width: 340px; font-size: 18px;")
-        help_text = QLabel("یا فایل ‎یا فایل xls، xlsx یا csv ر را بکشید و اینجا رها کنید\nفایل اصلی هیچ‌وقت تغییر نمی‌کند")
+        help_text = QLabel("یا فایل xls، xlsx یا csv را بکشید و اینجا رها کنید\n"
+                           "فایل اصلی هیچ‌وقت تغییر نمی‌کند")        
         help_text.setAlignment(Qt.AlignCenter)
         first = QWidget()
         box = QVBoxLayout(first)
