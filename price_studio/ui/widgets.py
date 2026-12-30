@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QMenu, QPu
 def card(*widgets):
     frame = QFrame(objectName="card")
     layout = QHBoxLayout(frame)
+    layout.setContentsMargins(10, 6, 10, 6)
     for w in widgets:
         layout.addWidget(QLabel(w) if isinstance(w, str) else w)
     layout.addStretch()

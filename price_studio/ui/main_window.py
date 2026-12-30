@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QDialog, QFileDialog, QHeaderView, QLabel, QLineEdit,
                                QMainWindow, QMessageBox, QPushButton, QStackedWidget,
-                               QTableView, QVBoxLayout, QWidget)
+                               QTableView, QVBoxLayout, QWidget , QHBoxLayout)
 
 from price_studio.core.audit import audit
 from price_studio.core.baran_report import read_report
@@ -53,7 +53,7 @@ class MainWindow(QMainWindow):
         # step 1
         start = button("📂  انتخاب فایل خروجی باران", self.open_file, primary=True)
         start.setStyleSheet("min-height: 72px; min-width: 340px; font-size: 18px;")
-        help_text = QLabel("یا فایل ‎.xls را بکشید و اینجا رها کنید\nفایل اصلی هیچ‌وقت تغییر نمی‌کند")
+        help_text = QLabel("یا فایل ‎یا فایل xls، xlsx یا csv ر را بکشید و اینجا رها کنید\nفایل اصلی هیچ‌وقت تغییر نمی‌کند")
         help_text.setAlignment(Qt.AlignCenter)
         first = QWidget()
         box = QVBoxLayout(first)
@@ -76,6 +76,7 @@ class MainWindow(QMainWindow):
             *[(d, lambda d=d: self.assign(d)) for d in DEPARTMENTS],
             ("حذف دپارتمان", lambda: self.assign(""))])
         self.table = QTableView()
+        self.table.setWordWrap(False)
         self.table.setModel(self.proxy)
         self.table.setSortingEnabled(True)
         self.table.sortByColumn(1, Qt.AscendingOrder)
@@ -111,7 +112,15 @@ class MainWindow(QMainWindow):
         footer = card(self.back, self.next, button("تاریخچه", self.restore), self.status)
         self.footer = footer.layout()
 
-        root = page(card(*self.steps), self.stack, footer)
+                # slim step bar without a card around it
+        step_bar = QWidget()
+        step_row = QHBoxLayout(step_bar)
+        step_row.setContentsMargins(0, 0, 0, 0)
+        for b in self.steps:
+            b.setStyleSheet("min-height: 22px; font-size: 12px;")
+            step_row.addWidget(b)
+        step_row.addStretch()
+        root = page(step_bar, self.stack, footer)
         root.layout().setContentsMargins(14, 14, 14, 14)
         self.setCentralWidget(root)
 
@@ -230,14 +239,14 @@ class MainWindow(QMainWindow):
     # ----- files -----
     def dragEnterEvent(self, event):
         urls = event.mimeData().urls()
-        if len(urls) == 1 and urls[0].toLocalFile().lower().endswith(".xls"):
+        if len(urls) == 1 and urls[0].toLocalFile().lower().endswith((".xls", ".xlsx", ".csv")):
             event.acceptProposedAction()
 
     def dropEvent(self, event):
         self.load_file(event.mimeData().urls()[0].toLocalFile())
 
     def open_file(self):
-        path, _ = QFileDialog.getOpenFileName(self, "خروجی باران", "", "Excel (*.xls)")
+        path, _ = QFileDialog.getOpenFileName(self, "خروجی باران", "", "فایل باران (*.xls *.xlsx *.csv)")
         if path:
             self.load_file(path)
 
@@ -267,11 +276,12 @@ class MainWindow(QMainWindow):
         if ReviewDialog(self, rows, departments, model.rules).exec() != QDialog.Accepted:
             return
         changed = model.changed()
-        exporter = EXPORTERS[0]
-        target, _ = QFileDialog.getSaveFileName(
-            self, "ذخیره", "new_prices" + exporter.suffix, f"Excel (*{exporter.suffix})")
+        filters = {f"{e.label} (*{e.suffix})": e for e in EXPORTERS}
+        target, chosen = QFileDialog.getSaveFileName(
+            self, "ذخیره", "new_prices", ";;".join(filters))
         if not target:
             return
+        exporter = filters.get(chosen, EXPORTERS[0])
         try:
             products = [replace(p, price=r.new) for p, r in changed]
             path = export(exporter, target, self.source, products)

@@ -7,7 +7,7 @@ from typing import Callable
 
 from .baran_import import write_import
 from .baran_report import Product
-
+from .formats import write_csv, write_xls
 
 @dataclass(frozen=True)
 class Exporter:
@@ -16,8 +16,11 @@ class Exporter:
     write: Callable[[str, list[Product]], None]  # must verify its own output
 
 
-EXPORTERS = [Exporter("Baran Excel (.xlsx)", ".xlsx", write_import)]
-
+EXPORTERS = [
+    Exporter("Excel", ".xlsx", write_import),
+    Exporter("Excel 97-2003", ".xls", write_xls),
+    Exporter("CSV", ".csv", write_csv),
+]
 
 def export(exporter: Exporter, target: str, source: str, products: list[Product]) -> Path:
     """Write atomically and never overwrite the source file."""
