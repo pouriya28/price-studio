@@ -9,3 +9,13 @@ build/
 dist/
 installer_output/
 *.spec
+*.xls
+*.xlsx
+*.csv
+*.db
+*.exe
+*.zip
+project_snapshot.md
+build/
+dist/
+installer_output/
