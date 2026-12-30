@@ -1,11 +1,11 @@
+"""Three-step window: open file, change prices, review and export."""
 from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFrame,
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
-                               QMenu, QMessageBox, QPushButton, QTableView, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QDialog, QFileDialog, QHeaderView, QLabel, QLineEdit,
+                               QMainWindow, QMessageBox, QPushButton, QStackedWidget,
+                               QTableView, QVBoxLayout, QWidget)
 
 from price_studio.core.audit import audit
 from price_studio.core.baran_report import read_report
@@ -17,61 +17,64 @@ from .history_dialog import HistoryDialog
 from .review_dialog import ReviewDialog
 from .rule_panel import RulePanel
 from .table_model import ProductFilter, ProductModel
+from .widgets import button, card, combo, menu_button
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
+STEPS = ["۱. باز کردن فایل", "۲. تغییر قیمت", "۳. بررسی و خروجی"]
 
 
-def card(*widgets):
-    frame = QFrame(objectName="card")
-    layout = QHBoxLayout(frame)
+def page(*widgets):
+    widget = QWidget()
+    layout = QVBoxLayout(widget)
+    layout.setContentsMargins(0, 0, 0, 0)
     for w in widgets:
-        layout.addWidget(QLabel(w) if isinstance(w, str) else w)
-    layout.addStretch()
-    return frame
-
-
-def button(text, slot, primary=False):
-    b = QPushButton(text, objectName="primary" if primary else "")
-    b.clicked.connect(lambda: slot())
-    return b
-
-
-def menu_button(text, actions):
-    b = QPushButton(text)
-    menu = QMenu(b)
-    for label, slot in actions:
-        menu.addAction(label).triggered.connect(lambda _=False, s=slot: s())
-    b.setMenu(menu)
-    return b
-
-
-def combo(items):
-    c = QComboBox()
-    for label, data in items:
-        c.addItem(label, data)
-    return c
+        layout.addWidget(w)
+    return widget
 
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Price Studio")
-        self.resize(1200, 880)
+        self.resize(1200, 820)
+        self.setAcceptDrops(True)
         self.source = ""
         self.store = Store()
         self.model = ProductModel()
         self.model.departments = self.store.departments()
         self.proxy = ProductFilter(self.model)
-
         self.panel = RulePanel()
+
+        self.steps = [button(t, lambda i=i: self.go(i)) for i, t in enumerate(STEPS)]
+        for b in self.steps:
+            b.setObjectName("chip")
+            b.setCheckable(True)
+
+        # step 1
+        start = button("📂  انتخاب فایل خروجی باران", self.open_file, primary=True)
+        start.setStyleSheet("min-height: 72px; min-width: 340px; font-size: 18px;")
+        help_text = QLabel("یا فایل ‎.xls را بکشید و اینجا رها کنید\nفایل اصلی هیچ‌وقت تغییر نمی‌کند")
+        help_text.setAlignment(Qt.AlignCenter)
+        first = QWidget()
+        box = QVBoxLayout(first)
+        box.addStretch()
+        box.addWidget(start, alignment=Qt.AlignCenter)
+        box.addWidget(help_text)
+        box.addStretch()
+
+        # step 2
         self.search = QLineEdit(placeholderText="جستجوی نام یا کد…")
         self.groups = combo([("همه گروه‌ها", None)])
         named = [(d, d) for d in DEPARTMENTS]
-        self.department_filter = combo([("همه دپارتمان‌ها", None), *named, ("بدون دپارتمان", "")])
-        self.status = QLabel("یک فایل خروجی باران باز کنید")
-        self.save_button = button("بررسی و ساخت خروجی", self.save, primary=True)
-        self.save_button.setEnabled(False)
-
+        self.department_filter = combo(
+            [("همه دپارتمان‌ها", None), *named, ("بدون دپارتمان", "")])
+        selection = menu_button("انتخاب کالاها", [
+            ("انتخاب همه", self.select_all), ("لغو همه", self.clear_all),
+            ("انتخاب نمایش‌داده‌ها", lambda: self.select(True)),
+            ("لغو نمایش‌داده‌ها", lambda: self.select(False))])
+        assign = menu_button("تعیین دپارتمان", [
+            *[(d, lambda d=d: self.assign(d)) for d in DEPARTMENTS],
+            ("حذف دپارتمان", lambda: self.assign(""))])
         self.table = QTableView()
         self.table.setModel(self.proxy)
         self.table.setSortingEnabled(True)
@@ -81,31 +84,35 @@ class MainWindow(QMainWindow):
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(40)
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.Interactive)
         header.setSectionResizeMode(2, QHeaderView.Stretch)
-        header.moveSection(9, 4)  # show department next to group
+        header.moveSection(9, 4)
         self.table.setColumnWidth(0, 36)
+        self.advanced = button("تنظیمات پیشرفته", self.toggle_advanced)
+        self.advanced.setCheckable(True)
+        second = page(self.panel,
+                      card(self.search, self.groups, self.department_filter,
+                           selection, assign, self.advanced),
+                      self.table)
 
-        root = QWidget()
-        layout = QVBoxLayout(root)
-        layout.setContentsMargins(18, 18, 18, 18)
-        layout.setSpacing(12)
-        selection = menu_button("انتخاب", [
-            ("انتخاب همه", self.select_all), ("لغو همه", self.clear_all),
-            ("انتخاب نمایش‌داده‌ها", lambda: self.select(True)),
-            ("لغو نمایش‌داده‌ها", lambda: self.select(False))])
-        assign = menu_button("دپارتمان", [
-            *[(d, lambda d=d: self.assign(d)) for d in DEPARTMENTS],
-            ("حذف دپارتمان", lambda: self.assign(""))])
-        layout.addWidget(self.panel)
-        layout.addWidget(card(button("باز کردن فایل", self.open_file, primary=True),
-                              self.search, self.groups, self.department_filter,
-                              selection, assign))
-        layout.addWidget(self.table, 1)
-        footer = card(self.save_button, button("بازگرداندن آخرین تغییر", self.restore),
-                      self.status)
+        # step 3
+        self.summary = QLabel(wordWrap=True, alignment=Qt.AlignCenter)
+        self.summary.setStyleSheet("font-size: 17px;")
+        self.save_button = button("بررسی نهایی و ساخت فایل", self.save, primary=True)
+        third = page(self.summary, card(self.save_button))
+
+        self.stack = QStackedWidget()
+        for widget in (first, second, third):
+            self.stack.addWidget(widget)
+
+        self.status = QLabel()
+        self.back = button("مرحله قبل", lambda: self.go(self.stack.currentIndex() - 1))
+        self.next = button("مرحله بعد", lambda: self.go(self.stack.currentIndex() + 1),
+                           primary=True)
+        footer = card(self.back, self.next, button("تاریخچه", self.restore), self.status)
         self.footer = footer.layout()
-        layout.addWidget(footer)
+
+        root = page(card(*self.steps), self.stack, footer)
+        root.layout().setContentsMargins(14, 14, 14, 14)
         self.setCentralWidget(root)
 
         self.panel.changed.connect(self.apply_rules)
@@ -113,8 +120,55 @@ class MainWindow(QMainWindow):
                        self.department_filter.currentIndexChanged):
             signal.connect(self.update_filter)
         self.model.dataChanged.connect(self.update_status)
+        self.simplify_panel()
+        self.toggle_advanced()
         self.apply_rules()
+        self.go(0)
 
+    # ----- beginner-friendly panel -----
+    def simplify_panel(self):
+        labels = {w.text(): w for w in self.panel.findChildren(QLabel)}
+        labels["گام:"].setText("قیمت‌ها گرد شوند به:")
+        keep = [b for b in self.panel.findChildren(QPushButton) if b.text() == "ذخیره سناریو"]
+        self.extras = [self.panel.mode, self.panel.ending, labels["پایان:"],
+                       self.panel.scenarios, *keep]
+
+    def toggle_advanced(self):
+        # hiding does not reset values; the live example always shows their effect
+        for widget in self.extras:
+            widget.setVisible(self.advanced.isChecked())
+
+    # ----- navigation -----
+    def allowed(self, index):
+        if index == 0:
+            return True
+        if not self.model.products:
+            return False
+        return index == 1 or (index == 2 and bool(self.model.changed())
+                              and not self.panel.problems())
+
+    def go(self, index):
+        if 0 <= index <= 2 and self.allowed(index):
+            self.stack.setCurrentIndex(index)
+            if index == 2:
+                self.summary.setText(self.describe())
+        self.update_status()
+
+    def describe(self):
+        lines = []
+        for department in [*DEPARTMENTS, ""]:
+            changes = [r.new - r.old for p, r in self.model.changed()
+                       if self.model.department(p) == department]
+            up = sum(d > 0 for d in changes)
+            down = len(changes) - up
+            name = department or "بدون دپارتمان"
+            if up:
+                lines.append(f"▲ قیمت {up:,} کالا در «{name}» زیاد می‌شود")
+            if down:
+                lines.append(f"▼ قیمت {down:,} کالا در «{name}» کم می‌شود")
+        return "\n\n".join(lines)
+
+    # ----- data -----
     def apply_rules(self):
         self.model.rules = self.panel.rules()
         self.model.recalculate()
@@ -123,6 +177,26 @@ class MainWindow(QMainWindow):
     def update_filter(self, *_):
         self.proxy.apply(self.search.text(), self.groups.currentData(),
                          self.department_filter.currentData())
+
+    def update_status(self, *_):
+        current = self.stack.currentIndex()
+        for i, b in enumerate(self.steps):
+            b.setChecked(i == current)
+            b.setEnabled(self.allowed(i))
+        self.back.setVisible(current > 0)
+        self.next.setVisible(current < 2)
+        self.next.setEnabled(self.allowed(current + 1))
+        problems = self.panel.problems()
+        self.save_button.setEnabled(bool(self.model.changed()) and not problems)
+        if problems:
+            self.status.setText("⛔ " + "  |  ".join(problems))
+        elif not self.model.products:
+            self.status.setText("برای شروع، فایل را باز کنید")
+        elif not self.model.checked:
+            self.status.setText("کالاهایی را که می‌خواهید تغییر کنند انتخاب کنید")
+        else:
+            self.status.setText(f"انتخاب: {len(self.model.checked):,}  |  "
+                                f"تغییر: {len(self.model.changed()):,}")
 
     def select(self, state):
         self.model.set_checked(self.proxy.visible_codes(), state)
@@ -134,13 +208,6 @@ class MainWindow(QMainWindow):
         self.model.overrides.clear()
         self.model.set_checked([p.code for p in self.model.products], False)
 
-    def restore(self):
-        dialog = HistoryDialog(self, list_exports(self.store.path), self.model.products)
-        if dialog.exec() != QDialog.Accepted:
-            return
-        self.model.overrides = dict(dialog.prices)
-        self.model.checked = set(dialog.prices)
-        self.model.recalculate()
     def assign(self, department):
         selected = [p for p in self.model.products if p.code in self.model.checked]
         if not selected:
@@ -151,20 +218,30 @@ class MainWindow(QMainWindow):
         self.model.recalculate()
         self.update_filter()
 
-    def update_status(self, *_):
-        changed = self.model.changed()
-        warnings = sum(1 for r in self.model.results.values() if r.warning)
-        self.status.setText(f"کل: {len(self.model.products):,}  |  انتخاب: {len(self.model.checked):,}"
-                            f"  |  تغییر: {len(changed):,}  |  هشدار: {warnings:,}")
-        problems = self.panel.problems()
-        if problems:
-            self.status.setText("⛔ " + "  |  ".join(problems))
-        self.save_button.setEnabled(bool(changed) and not problems)
+    def restore(self):
+        dialog = HistoryDialog(self, list_exports(self.store.path), self.model.products)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        self.model.overrides = dict(dialog.prices)
+        self.model.checked = set(dialog.prices)
+        self.model.recalculate()
+        self.go(2)
+
+    # ----- files -----
+    def dragEnterEvent(self, event):
+        urls = event.mimeData().urls()
+        if len(urls) == 1 and urls[0].toLocalFile().lower().endswith(".xls"):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        self.load_file(event.mimeData().urls()[0].toLocalFile())
 
     def open_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "خروجی باران", "", "Excel (*.xls)")
-        if not path:
-            return
+        if path:
+            self.load_file(path)
+
+    def load_file(self, path):
         try:
             if Path(path).stat().st_size > MAX_FILE_BYTES:
                 raise ValueError("فایل بیش از حد بزرگ است")
@@ -178,20 +255,21 @@ class MainWindow(QMainWindow):
         self.groups.addItem("همه گروه‌ها", None)
         for group in sorted({p.group for p in products}):
             self.groups.addItem(group, group)
-        self.update_status()
+        self.go(1)
 
     def save(self):
         model = self.model
         if self.panel.problems():
             return
-        rows = audit(model.products, model.checked, model.rule_for, model.overrides, model.results)
+        rows = audit(model.products, model.checked, model.rule_for,
+                     model.overrides, model.results)
         departments = {p.code: model.department(p) for p in model.products}
         if ReviewDialog(self, rows, departments, model.rules).exec() != QDialog.Accepted:
             return
         changed = model.changed()
         exporter = EXPORTERS[0]
-        target, _ = QFileDialog.getSaveFileName(self, "ذخیره", "new_prices" + exporter.suffix,
-                                                f"Excel (*{exporter.suffix})")
+        target, _ = QFileDialog.getSaveFileName(
+            self, "ذخیره", "new_prices" + exporter.suffix, f"Excel (*{exporter.suffix})")
         if not target:
             return
         try:
