@@ -1,20 +1,34 @@
 import sys
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 
 from price_studio.ui.main_window import MainWindow
-from price_studio.ui.theme import STYLE
+from price_studio.ui.theme import apply_theme, saved_theme
 
 
 def main():
     app = QApplication(sys.argv)
     app.setLayoutDirection(Qt.RightToLeft)
     app.setStyle("Fusion")
-    # dark palette and title bar (Qt 6.8+)
-    app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
-    app.setStyleSheet(STYLE)
+    theme = saved_theme(app)
+    apply_theme(app, theme)
+
     window = MainWindow()
+    toggle = QPushButton()
+
+    def refresh(name):
+        toggle.setText("☀️ حالت روشن" if name == "dark" else "🌙 حالت تیره")
+
+    def switch():
+        nonlocal theme
+        theme = "light" if theme == "dark" else "dark"
+        apply_theme(app, theme)
+        refresh(theme)
+
+    toggle.clicked.connect(switch)
+    refresh(theme)
+    window.statusBar().addPermanentWidget(toggle)
     window.show()
     sys.exit(app.exec())
 
