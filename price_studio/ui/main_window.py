@@ -4,15 +4,16 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFrame,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
-                               QMessageBox, QPushButton, QTableView, QVBoxLayout,
+                               QMenu, QMessageBox, QPushButton, QTableView, QVBoxLayout,
                                QWidget)
 
 from price_studio.core.audit import audit
 from price_studio.core.baran_report import read_report
 from price_studio.core.exporters import EXPORTERS, export
-from price_studio.core.restore import restorable_prices
+from price_studio.core.history import list_exports
 from price_studio.core.store import DEPARTMENTS, Store
 
+from .history_dialog import HistoryDialog
 from .review_dialog import ReviewDialog
 from .rule_panel import RulePanel
 from .table_model import ProductFilter, ProductModel
@@ -32,6 +33,15 @@ def card(*widgets):
 def button(text, slot, primary=False):
     b = QPushButton(text, objectName="primary" if primary else "")
     b.clicked.connect(lambda: slot())
+    return b
+
+
+def menu_button(text, actions):
+    b = QPushButton(text)
+    menu = QMenu(b)
+    for label, slot in actions:
+        menu.addAction(label).triggered.connect(lambda _=False, s=slot: s())
+    b.setMenu(menu)
     return b
 
 
@@ -58,7 +68,6 @@ class MainWindow(QMainWindow):
         self.groups = combo([("همه گروه‌ها", None)])
         named = [(d, d) for d in DEPARTMENTS]
         self.department_filter = combo([("همه دپارتمان‌ها", None), *named, ("بدون دپارتمان", "")])
-        self.assign_to = combo([*named, ("حذف دپارتمان", "")])
         self.status = QLabel("یک فایل خروجی باران باز کنید")
         self.save_button = button("بررسی و ساخت خروجی", self.save, primary=True)
         self.save_button.setEnabled(False)
@@ -81,18 +90,22 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(root)
         layout.setContentsMargins(18, 18, 18, 18)
         layout.setSpacing(12)
-        layout.addWidget(card(button("باز کردن فایل", self.open_file, primary=True)))
+        selection = menu_button("انتخاب", [
+            ("انتخاب همه", self.select_all), ("لغو همه", self.clear_all),
+            ("انتخاب نمایش‌داده‌ها", lambda: self.select(True)),
+            ("لغو نمایش‌داده‌ها", lambda: self.select(False))])
+        assign = menu_button("دپارتمان", [
+            *[(d, lambda d=d: self.assign(d)) for d in DEPARTMENTS],
+            ("حذف دپارتمان", lambda: self.assign(""))])
         layout.addWidget(self.panel)
-        layout.addWidget(card(self.search, self.groups, self.department_filter,
-                              button("انتخاب نمایش‌داده‌ها", lambda: self.select(True)),
-                              button("لغو نمایش‌داده‌ها", lambda: self.select(False))))
-        layout.addWidget(card(button("انتخاب همه", self.select_all),
-                              button("لغو همه", self.clear_all),
-                              button("بازگرداندن آخرین تغییر", self.restore),
-                              "دپارتمان انتخاب‌شده‌ها:", self.assign_to,
-                              button("ثبت", self.assign)))
+        layout.addWidget(card(button("باز کردن فایل", self.open_file, primary=True),
+                              self.search, self.groups, self.department_filter,
+                              selection, assign))
         layout.addWidget(self.table, 1)
-        layout.addWidget(card(self.save_button, self.status))
+        footer = card(self.save_button, button("بازگرداندن آخرین تغییر", self.restore),
+                      self.status)
+        self.footer = footer.layout()
+        layout.addWidget(footer)
         self.setCentralWidget(root)
 
         self.panel.changed.connect(self.apply_rules)
@@ -122,24 +135,18 @@ class MainWindow(QMainWindow):
         self.model.set_checked([p.code for p in self.model.products], False)
 
     def restore(self):
-        prices = restorable_prices(self.store.path, self.model.products)
-        if not prices:
-            QMessageBox.information(
-                self, "بازگرداندن",
-                "موردی پیدا نشد. خروجی تازه باران (بعد از ورود تغییرات) را باز کنید.")
+        dialog = HistoryDialog(self, list_exports(self.store.path), self.model.products)
+        if dialog.exec() != QDialog.Accepted:
             return
-        self.model.overrides = dict(prices)
-        self.model.checked = set(prices)
+        self.model.overrides = dict(dialog.prices)
+        self.model.checked = set(dialog.prices)
         self.model.recalculate()
-        QMessageBox.information(self, "بازگرداندن",
-                                f"{len(prices):,} قیمت قبلی آماده بررسی است.")
-
-    def assign(self):
+    def assign(self, department):
         selected = [p for p in self.model.products if p.code in self.model.checked]
         if not selected:
             QMessageBox.information(self, "دپارتمان", "اول کالاها را انتخاب کنید")
             return
-        self.store.set_department(selected, self.assign_to.currentData())
+        self.store.set_department(selected, department)
         self.model.departments = self.store.departments()
         self.model.recalculate()
         self.update_filter()

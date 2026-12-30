@@ -51,6 +51,9 @@ QLabel#example[level="up"] { color: #16a34a; border-color: #16a34a; }
 QLabel#example[level="down"] { color: #dc2626; border-color: #dc2626; }
 QLabel#example[level="warn"] { color: #d97706; border-color: #d97706; }
 
+QLineEdit, QComboBox, QAbstractSpinBox, QPushButton { min-height: 30px; }
+QPushButton { padding: 0 14px; }
+
 QTableView { background: $card; alternate-background-color: $alt;
     border: 1px solid $line; border-radius: 16px; padding: 6px; outline: none;
     selection-background-color: $selected; selection-color: $text; }

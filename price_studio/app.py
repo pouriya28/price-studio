@@ -28,7 +28,7 @@ def main():
 
     toggle.clicked.connect(switch)
     refresh(theme)
-    window.statusBar().addPermanentWidget(toggle)
+    window.footer.addWidget(toggle)
     window.show()
     sys.exit(app.exec())
 

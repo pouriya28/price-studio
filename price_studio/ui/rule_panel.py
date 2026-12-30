@@ -3,11 +3,13 @@ from decimal import Decimal
 
 from PySide6.QtCore import QEvent, QPropertyAnimation, Qt, Signal
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDoubleSpinBox, QFrame,
-                               QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton,
+                               QGraphicsOpacityEffect, QHBoxLayout, QInputDialog, QLabel, QMessageBox,
+                               QPushButton,
                                QSpinBox, QVBoxLayout)
 
 from price_studio.core.pricing import calculate
 from price_studio.core.rules import build_rule
+from price_studio.core.scenarios import load_all, save
 from price_studio.core.store import DEPARTMENTS
 
 SCOPES = [("", "عمومی"), *[(d, d) for d in DEPARTMENTS]]
@@ -41,8 +43,8 @@ class RulePanel(QFrame):
         self.scopes = QButtonGroup(self)
         tabs = [chip(label, self.scopes, key) for key, label in SCOPES]
         self.directions = QButtonGroup(self)
-        self.plus = chip("➕ افزایش", self.directions, 1, "plus")
-        self.minus = chip("➖ کاهش", self.directions, -1, "minus")
+        self.plus = chip("+ افزایش", self.directions, 1, "plus")
+        self.minus = chip("− کاهش", self.directions, -1, "minus")
         self.directions.setExclusive(True)
 
         self.kind = QComboBox()
@@ -60,20 +62,21 @@ class RulePanel(QFrame):
                            ("رو به پایین", "down")):
             self.mode.addItem(label, key)
 
-        quick = []
-        for step in (1000, 5000, 10000):
-            b = QPushButton(f"{step:,}", objectName="chip")
-            b.clicked.connect(lambda _=False, s=step: self.step.setValue(s))
-            quick.append(b)
-        clear = QPushButton("پاک‌کردن این قانون")
+        clear = QPushButton("پاک‌کردن")
         clear.clicked.connect(self.clear_scope)
+        keep = QPushButton("ذخیره سناریو")
+        keep.clicked.connect(self.save_scenario)
+        self.scenarios = QComboBox()
+        self.scenarios.activated.connect(self.load_scenario)
+        self.fill_scenarios()
+        self.step.setSingleStep(500)
 
         self.hint = QLabel(" ", objectName="hint")
         self.fade = QGraphicsOpacityEffect(self.hint)
         self.hint.setGraphicsEffect(self.fade)
         self.animation = QPropertyAnimation(self.fade, b"opacity", self)
         self.animation.setDuration(350)
-        self.example = QLabel(objectName="example", wordWrap=True)
+        self.example = QLabel(objectName="example")
 
         self.hints = {
             self.kind: "درصدی: نسبت به قیمت قبلی. مبلغی: عدد ثابت. قیمت ثابت: همه یک قیمت.",
@@ -89,11 +92,17 @@ class RulePanel(QFrame):
             widget.setFocusPolicy(Qt.StrongFocus)
 
         layout = QVBoxLayout(self)
-        layout.addLayout(row("قانون برای:", *tabs, clear))
-        layout.addLayout(row(self.plus, self.minus, self.kind, self.value))
-        layout.addLayout(row("گام رند:", self.step, *quick, self.mode, "پایان:", self.ending))
-        layout.addLayout(row("مثال با قیمت:", self.sample, self.example))
-        layout.addWidget(self.hint)
+        layout.setContentsMargins(12, 10, 12, 8)
+        layout.setSpacing(6)
+        top = row(*tabs, clear)
+        top.addWidget(self.scenarios)
+        top.addWidget(keep)
+        layout.addLayout(top)
+        layout.addLayout(row(self.plus, self.minus, self.kind, self.value,
+                             "گام:", self.step, self.mode, "پایان:", self.ending))
+        bottom = row("مثال:", self.sample, self.example)
+        bottom.addWidget(self.hint)
+        layout.addLayout(bottom)
 
         tabs[0].setChecked(True)
         self.scopes.buttonClicked.connect(lambda b: self.show_scope(b.property("key")))
@@ -162,6 +171,33 @@ class RulePanel(QFrame):
 
     def clear_scope(self):
         self.states[self.scope] = dict(EMPTY)
+        self.show_scope(self.scope)
+        self.changed.emit()
+
+    def fill_scenarios(self):
+        self.scenarios.clear()
+        self.scenarios.addItem("سناریوها…")
+        self.scenarios.addItems(sorted(load_all()))
+
+    def save_scenario(self):
+        if self.problems() or not self.rules():
+            QMessageBox.information(self, "سناریو", "اول یک قانون معتبر وارد کنید")
+            return
+        name, ok = QInputDialog.getText(self, "ذخیره سناریو", "نام سناریو:")
+        name = name.strip()
+        if not ok or not name:
+            return
+        if name in load_all() and QMessageBox.question(
+                self, "سناریو", "این نام وجود دارد. جایگزین شود؟") != QMessageBox.Yes:
+            return
+        save(name, self.states)
+        self.fill_scenarios()
+
+    def load_scenario(self, index):
+        saved = load_all().get(self.scenarios.itemText(index)) if index else None
+        if saved is None:
+            return
+        self.states = {key: {**EMPTY, **saved.get(key, {})} for key, _ in SCOPES}
         self.show_scope(self.scope)
         self.changed.emit()
 
