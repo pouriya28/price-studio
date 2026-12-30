@@ -3,15 +3,18 @@ from decimal import Decimal
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout,
-                               QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox,
-                               QPushButton, QSpinBox, QTableView, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame,
+                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
+                               QMessageBox, QPushButton, QSpinBox, QTableView, QVBoxLayout,
+                               QWidget)
 
+from price_studio.core.audit import audit
 from price_studio.core.baran_report import read_report
 from price_studio.core.exporters import EXPORTERS, export
 from price_studio.core.pricing import Change, Rounding
 from price_studio.core.store import DEPARTMENTS, Store
 
+from .review_dialog import ReviewDialog
 from .table_model import ProductFilter, ProductModel
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
@@ -61,7 +64,7 @@ class MainWindow(QMainWindow):
         self.department_filter = combo([("همه دپارتمان‌ها", None), *named, ("بدون دپارتمان", "")])
         self.assign_to = combo([*named, ("حذف دپارتمان", "")])
         self.status = QLabel("یک فایل خروجی باران باز کنید")
-        self.save_button = button("ساخت فایل خروجی", self.save, primary=True)
+        self.save_button = button("بررسی و ساخت خروجی", self.save, primary=True)
         self.save_button.setEnabled(False)
 
         self.table = QTableView()
@@ -161,14 +164,12 @@ class MainWindow(QMainWindow):
         self.update_status()
 
     def save(self):
-        changed = self.model.changed()
-        warnings = sum(1 for _, r in changed if r.warning)
-        answer = QMessageBox.question(
-            self, "تأیید نهایی",
-            f"{len(changed):,} قیمت تغییر می‌کند ({warnings:,} مورد دارای هشدار). ادامه؟",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if answer != QMessageBox.Yes:
+        model = self.model
+        rows = audit(model.products, model.checked, model.rule, model.overrides, model.results)
+        departments = {p.code: model.department(p) for p in model.products}
+        if ReviewDialog(self, rows, departments, model.rule).exec() != QDialog.Accepted:
             return
+        changed = model.changed()
         exporter = EXPORTERS[0]
         target, _ = QFileDialog.getSaveFileName(self, "ذخیره", "new_prices" + exporter.suffix,
                                                 f"Excel (*{exporter.suffix})")
